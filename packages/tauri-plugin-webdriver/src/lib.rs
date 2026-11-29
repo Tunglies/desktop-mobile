@@ -1,7 +1,9 @@
-use tauri::{
-  plugin::{Builder, TauriPlugin},
-  Runtime,
-};
+use tauri::plugin::{Builder, TauriPlugin};
+use tauri_runtime_wry::AsWryHandle;
+
+/// A Tauri runtime whose handle can expose Wry's native webviews.
+pub trait Runtime: tauri::Runtime<Handle: AsWryHandle> {}
+impl<R: tauri::Runtime<Handle: AsWryHandle>> Runtime for R {}
 
 mod error;
 #[cfg(target_os = "macos")]
@@ -37,7 +39,7 @@ fn requested_port(value: &str) -> Option<u16> {
 }
 
 fn not_started<R: Runtime>(invalid_value: Option<String>) -> TauriPlugin<R> {
-  Builder::new("wdio-webdriver")
+  Builder::<R>::new("wdio-webdriver")
     .setup(move |_app, _api| {
       match &invalid_value {
         Some(value) => tracing::warn!(
@@ -59,8 +61,11 @@ fn not_started<R: Runtime>(invalid_value: Option<String>) -> TauriPlugin<R> {
 pub fn init_with_port<R: Runtime>(port: u16) -> TauriPlugin<R> {
   use tauri::Manager;
 
-  Builder::new("wdio-webdriver")
+  Builder::<R>::new("wdio-webdriver")
     .setup(move |app, _api| {
+      if app.runtime_handle().as_wry_handle().is_none() {
+        return Err(std::io::Error::other("WDIO requires the Wry runtime").into());
+      }
       // Manage async script state for native message handlers (Windows only)
       #[cfg(target_os = "windows")]
       app.manage(platform::AsyncScriptState::default());
@@ -87,7 +92,7 @@ pub fn init_with_port<R: Runtime>(port: u16) -> TauriPlugin<R> {
 
       Ok(())
     })
-    .js_init_script_on_all_frames(platform::key_input::install_element_events_js())
+    .initialization_script_on_all_frames(platform::key_input::install_element_events_js())
     .on_webview_ready(|webview| {
       platform::register_webview_handlers(&webview);
     })
@@ -100,7 +105,7 @@ pub fn init_with_port<R: Runtime>(port: u16) -> TauriPlugin<R> {
 #[cfg(mobile)]
 #[must_use]
 pub fn init_with_port<R: Runtime>(_port: u16) -> TauriPlugin<R> {
-  Builder::new("wdio-webdriver")
+  Builder::<R>::new("wdio-webdriver")
     .setup(|_app, _api| {
       tracing::warn!("tauri-plugin-wdio-webdriver is desktop-only; not started on mobile");
       Ok(())

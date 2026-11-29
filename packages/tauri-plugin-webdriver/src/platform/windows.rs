@@ -1,22 +1,24 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use tauri_runtime_wry::WebviewWryExt as _;
 
+use crate::Runtime;
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
 use serde_json::Value;
-use tauri::webview::PlatformWebview;
-use tauri::{Manager, Runtime, WebviewWindow};
+use tauri::{Manager, WebviewWindow};
+use tauri_runtime_wry::Webview;
 use tokio::sync::oneshot;
 use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-  ICoreWebView2, ICoreWebView2CapturePreviewCompletedHandler, ICoreWebView2Controller,
-  ICoreWebView2Environment6, ICoreWebView2ExecuteScriptCompletedHandler,
-  ICoreWebView2ExecuteScriptWithResultCompletedHandler, ICoreWebView2PrintToPdfCompletedHandler,
-  ICoreWebView2ScriptDialogOpeningEventHandler, ICoreWebView2WebMessageReceivedEventHandler,
-  ICoreWebView2_21, ICoreWebView2_7, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
-  COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE, COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT,
+  ICoreWebView2, ICoreWebView2CapturePreviewCompletedHandler, ICoreWebView2Environment6,
+  ICoreWebView2ExecuteScriptCompletedHandler, ICoreWebView2ExecuteScriptWithResultCompletedHandler,
+  ICoreWebView2PrintToPdfCompletedHandler, ICoreWebView2ScriptDialogOpeningEventHandler,
+  ICoreWebView2WebMessageReceivedEventHandler, ICoreWebView2_21, ICoreWebView2_7,
+  COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, COREWEBVIEW2_PRINT_ORIENTATION_LANDSCAPE,
+  COREWEBVIEW2_PRINT_ORIENTATION_PORTRAIT,
 };
 use windows::core::{Interface, HSTRING, PCWSTR};
 use windows::Win32::Foundation::HGLOBAL;
@@ -115,15 +117,6 @@ impl SendableComPtr {
   }
 }
 
-// Tauri doesn't re-export webview2-com and can move to a semver-incompatible version of it in a
-// minor release, so rebind onto our copy rather than tie the plugin to Tauri minors that match ours.
-#[allow(clippy::useless_transmute)]
-fn rebind_controller(webview: &PlatformWebview) -> ICoreWebView2Controller {
-  // SAFETY: both types are #[repr(transparent)] pointers to the same WebView2 COM object,
-  // whose layout is fixed by WebView2, not by the crate version.
-  unsafe { std::mem::transmute::<_, ICoreWebView2Controller>(webview.controller()) }
-}
-
 /// Windows `WebView2` executor
 #[derive(Clone)]
 pub struct WindowsExecutor<R: Runtime> {
@@ -149,10 +142,10 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
 
     let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
 
-    let result = self.window.with_webview({
+    let result = self.window.with_wry_webview({
       let tx = tx.clone();
       move |webview| unsafe {
-        if let Ok(webview2) = core_webview2(&webview) {
+        if let Ok(webview2) = core_webview2(webview) {
           let script_hstring = HSTRING::from(&script_owned);
           let script_pcwstr = PCWSTR(script_hstring.as_ptr());
 
@@ -220,8 +213,8 @@ pub fn register_webview_handlers<R: Runtime>(webview: &tauri::Webview<R>) {
   let manager = webview.app_handle().state::<AlertStateManager>();
   let alert_state = manager.get_or_create(webview.label());
 
-  let _ = webview.with_webview(move |webview| unsafe {
-    if let Ok(webview2) = core_webview2(&webview) {
+  let _ = webview.with_wry_webview(move |webview| unsafe {
+    if let Ok(webview2) = core_webview2(webview) {
       if FOCUS_EMULATION.load(Ordering::SeqCst) {
         emulate_page_focus(&webview2);
       }
@@ -253,10 +246,10 @@ pub fn register_webview_handlers<R: Runtime>(webview: &tauri::Webview<R>) {
   });
 }
 
-/// The `ICoreWebView2` behind a webview, from inside `with_webview`.
-unsafe fn core_webview2(webview: &PlatformWebview) -> windows::core::Result<ICoreWebView2> {
+/// The `ICoreWebView2` behind a webview, from inside `with_wry_webview`.
+unsafe fn core_webview2(webview: &Webview) -> windows::core::Result<ICoreWebView2> {
   let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-  rebind_controller(webview).CoreWebView2()
+  webview.controller().CoreWebView2()
 }
 
 /// Set by the first WebDriver session, so webviews created after it emulate focus too.
@@ -269,8 +262,8 @@ pub fn start_focus_emulation<R: Runtime>(app: &tauri::AppHandle<R>) {
     return;
   }
   for window in app.webview_windows().into_values() {
-    let _ = window.with_webview(|webview| unsafe {
-      if let Ok(webview2) = core_webview2(&webview) {
+    let _ = window.with_wry_webview(|webview| unsafe {
+      if let Ok(webview2) = core_webview2(webview) {
         emulate_page_focus(&webview2);
       }
     });
@@ -328,9 +321,9 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     // Use WebView2's native CapturePreview API
     let (tx, rx) = oneshot::channel();
 
-    let result = self.window.with_webview(move |webview| {
+    let result = self.window.with_wry_webview(move |webview| {
       unsafe {
-        if let Ok(webview2) = core_webview2(&webview) {
+        if let Ok(webview2) = core_webview2(webview) {
           // Create an in-memory stream for the PNG image
           let stream = match CreateStreamOnHGlobal(HGLOBAL::default(), true) {
             Ok(s) => s,
@@ -429,8 +422,8 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
     let margin_left = options.margin_left;
     let margin_right = options.margin_right;
 
-    let result = self.window.with_webview(move |webview| unsafe {
-      let webview2 = match core_webview2(&webview) {
+    let result = self.window.with_wry_webview(move |webview| unsafe {
+      let webview2 = match core_webview2(webview) {
         Ok(wv) => wv,
         Err(e) => {
           if let Ok(mut guard) = tx.lock() {
@@ -624,8 +617,8 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
     // Register handler if not already registered for this window
     if !async_state.mark_handler_registered(&label) {
       let app_clone = app.clone();
-      let handler_result = self.window.with_webview(move |webview| unsafe {
-        if let Ok(webview2) = core_webview2(&webview) {
+      let handler_result = self.window.with_wry_webview(move |webview| unsafe {
+        if let Ok(webview2) = core_webview2(webview) {
           let state = app_clone.state::<AsyncScriptState>();
           register_message_handler(&webview2, state.inner());
         }

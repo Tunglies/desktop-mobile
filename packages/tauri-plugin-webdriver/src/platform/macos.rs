@@ -1,6 +1,8 @@
 use std::ptr::NonNull;
 use std::sync::Arc;
+use tauri_runtime_wry::WebviewWryExt as _;
 
+use crate::Runtime;
 use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
@@ -18,7 +20,7 @@ use objc2_web_kit::{
   WKSnapshotConfiguration, WKUIDelegate, WKUserContentController, WKWebView,
 };
 use serde_json::Value;
-use tauri::{Manager, Runtime, WebviewWindow};
+use tauri::{Manager, WebviewWindow};
 use tokio::sync::oneshot;
 
 use crate::eval_channel::EvalResultRegistry;
@@ -67,7 +69,7 @@ impl<R: Runtime> MacOSExecutor<R> {
 
     self
       .window
-      .with_webview(move |webview| unsafe {
+      .with_wry_webview(move |webview| unsafe {
         let wk_webview: &WKWebView = &*webview.inner().cast();
         let ns_script = NSString::from_str(&wrapper);
         let mtm = MainThreadMarker::new_unchecked();
@@ -118,7 +120,7 @@ pub fn register_webview_handlers<R: Runtime>(webview: &tauri::Webview<R>) {
   // Cloned Arc so the (non-generic) objc2 message handler can hold it for the webview's lifetime.
   let eval_registry = webview.app_handle().state::<Arc<EvalResultRegistry>>().inner().clone();
 
-  let _ = webview.with_webview(move |webview| unsafe {
+  let _ = webview.with_wry_webview(move |webview| unsafe {
     let wk_webview: &WKWebView = &*webview.inner().cast();
 
     let delegate = WebDriverUIDelegate::new(alert_state);
@@ -199,7 +201,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for MacOSExecutor<R> {
     let (tx, rx) = oneshot::channel();
     let script_owned = wrap_script_for_frame_context(script, &self.frame_context);
 
-    let result = self.window.with_webview(move |webview| unsafe {
+    let result = self.window.with_wry_webview(move |webview| unsafe {
       let wk_webview: &WKWebView = &*webview.inner().cast();
       let ns_script = NSString::from_str(&script_owned);
 
@@ -344,7 +346,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for MacOSExecutor<R> {
   async fn take_screenshot(&self) -> Result<String, WebDriverErrorResponse> {
     let (tx, rx) = oneshot::channel();
 
-    let result = self.window.with_webview(move |webview| unsafe {
+    let result = self.window.with_wry_webview(move |webview| unsafe {
       let wk_webview: &WKWebView = &*webview.inner().cast();
       let mtm = MainThreadMarker::new_unchecked();
       let config = WKSnapshotConfiguration::new(mtm);
@@ -451,7 +453,7 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for MacOSExecutor<R> {
     // Now create PDF using WKWebView's native API
     let (tx, rx) = oneshot::channel();
 
-    let result = self.window.with_webview(move |webview| unsafe {
+    let result = self.window.with_wry_webview(move |webview| unsafe {
       let wk_webview: &WKWebView = &*webview.inner().cast();
       let mtm = MainThreadMarker::new_unchecked();
 

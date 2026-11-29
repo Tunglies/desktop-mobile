@@ -24,8 +24,11 @@ mod windows;
 #[cfg(target_os = "linux")]
 mod linux;
 
+use crate::Runtime;
 use std::sync::Arc;
-use tauri::{Runtime, WebviewWindow};
+#[cfg(target_os = "macos")]
+use tauri::Manager as _;
+use tauri::WebviewWindow;
 
 use crate::webdriver::Timeouts;
 

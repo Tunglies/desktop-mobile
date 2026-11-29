@@ -1,11 +1,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::Runtime;
 use axum::extract::{Path, State};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::json;
-use tauri::{Manager, Runtime};
+use tauri::Manager;
 
 use crate::platform::{apply_window_change, WindowRect};
 use crate::server::response::{WebDriverErrorResponse, WebDriverResponse, WebDriverResult};
