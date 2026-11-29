@@ -1,3 +1,4 @@
+use tauri_runtime_wry::WebviewWryExt as _;
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -6,7 +7,8 @@ use base64::Engine as _;
 use glib::MainContext;
 use javascriptcore::ValueExt;
 use serde_json::Value;
-use tauri::{Manager, Runtime, WebviewWindow};
+use crate::Runtime;
+use tauri::{Manager, WebviewWindow};
 use tokio::sync::oneshot;
 use webkit2gtk::{
     PrintOperationExt, ScriptDialogType, SnapshotOptions, SnapshotRegion, WebViewExt,
@@ -107,8 +109,8 @@ pub fn register_webview_handlers<R: Runtime>(webview: &tauri::Webview<R>) {
     let manager = webview.app_handle().state::<AlertStateManager>();
     let alert_state = manager.get_or_create(webview.label());
 
-    let _ = webview.with_webview(move |webview| {
-        let webview = webview.inner().clone();
+    let _ = webview.with_wry_webview(move |webview| {
+        let webview = webview.inner();
         let alert_state = alert_state.clone();
 
         // Connect to the script-dialog signal to intercept JS dialogs
@@ -204,8 +206,8 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for LinuxExecutor<R> {
         let (tx, rx) = oneshot::channel();
         let script_owned = wrap_script_for_frame_context(script, &self.frame_context);
 
-        let result = self.window.with_webview(move |webview| {
-            let webview = webview.inner().clone();
+        let result = self.window.with_wry_webview(move |webview| {
+            let webview = webview.inner();
             let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
 
             // Use glib main context to spawn the async future
@@ -257,8 +259,8 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for LinuxExecutor<R> {
         // Use WebKitGTK's native snapshot API
         let (tx, rx) = oneshot::channel();
 
-        let result = self.window.with_webview(move |webview| {
-            let webview = webview.inner().clone();
+        let result = self.window.with_wry_webview(move |webview| {
+            let webview = webview.inner();
             let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
 
             // Use glib main context to spawn the async future
@@ -354,8 +356,8 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for LinuxExecutor<R> {
         let margin_left = options.margin_left;
         let margin_right = options.margin_right;
 
-        let result = self.window.with_webview(move |webview| {
-            let webview = webview.inner().clone();
+        let result = self.window.with_wry_webview(move |webview| {
+            let webview = webview.inner();
 
             // Create print operation
             let print_op = webkit2gtk::PrintOperation::new(&webview);
@@ -496,8 +498,8 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for LinuxExecutor<R> {
 
         let (tx, rx) = oneshot::channel();
 
-        let result = self.window.with_webview(move |webview| {
-            let webview = webview.inner().clone();
+        let result = self.window.with_wry_webview(move |webview| {
+            let webview = webview.inner();
             let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
 
             // Use glib main context to spawn the async future

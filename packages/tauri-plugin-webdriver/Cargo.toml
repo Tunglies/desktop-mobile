@@ -8,7 +8,7 @@ repository = "https://github.com/webdriverio/desktop-mobile"
 keywords = [ "tauri", "webdriver", "wdio", "testing", "automation" ]
 categories = [ "development-tools::testing", "gui" ]
 edition = "2021"
-rust-version = "1.77"
+rust-version = "1.95"
 exclude = [ "/examples" ]
 links = "tauri-plugin-wdio-webdriver"
 
@@ -20,9 +20,10 @@ base64 = "0.22"
 tracing = "0.1"
 async-trait = "0.1"
 tempfile = "3"
+tauri-runtime-wry = "=3.0.0-alpha.6"
 
 [dependencies.tauri]
-version = "2.10.0"
+version = "=3.0.0-alpha.6"
 
 [dependencies.serde]
 version = "1.0"
@@ -71,5 +72,5 @@ version = "0.18"
 features = [ "png" ]
 
 [build-dependencies.tauri-plugin]
-version = "2.5.3"
+version = "=3.0.0-alpha.4"
 features = [ "build" ]

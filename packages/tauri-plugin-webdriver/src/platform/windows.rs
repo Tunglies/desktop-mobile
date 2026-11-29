@@ -1,3 +1,4 @@
+use tauri_runtime_wry::WebviewWryExt as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -5,8 +6,9 @@ use async_trait::async_trait;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use base64::Engine as _;
 use serde_json::Value;
-use tauri::webview::PlatformWebview;
-use tauri::{Manager, Runtime, WebviewWindow};
+use tauri_runtime_wry::Webview;
+use crate::Runtime;
+use tauri::{Manager, WebviewWindow};
 use tokio::sync::oneshot;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2, ICoreWebView2CapturePreviewCompletedHandler, ICoreWebView2Controller,
@@ -115,7 +117,7 @@ impl SendableComPtr {
 // Tauri doesn't re-export webview2-com and can move to a semver-incompatible version of it in a
 // minor release, so rebind onto our copy rather than tie the plugin to Tauri minors that match ours.
 #[allow(clippy::useless_transmute)]
-fn rebind_controller(webview: &PlatformWebview) -> ICoreWebView2Controller {
+fn rebind_controller(webview: &Webview) -> ICoreWebView2Controller {
     // SAFETY: both types are #[repr(transparent)] pointers to the same WebView2 COM object,
     // whose layout is fixed by WebView2, not by the crate version.
     unsafe { std::mem::transmute::<_, ICoreWebView2Controller>(webview.controller()) }
@@ -150,12 +152,12 @@ impl<R: Runtime + 'static> WindowsExecutor<R> {
 
         let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
 
-        let result = self.window.with_webview({
+        let result = self.window.with_wry_webview({
             let tx = tx.clone();
             move |webview| unsafe {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
 
-                if let Ok(webview2) = rebind_controller(&webview).CoreWebView2() {
+                if let Ok(webview2) = rebind_controller(webview).CoreWebView2() {
                     let script_hstring = HSTRING::from(&script_owned);
 
                     let handler: ICoreWebView2ExecuteScriptCompletedHandler =
@@ -213,10 +215,10 @@ pub fn register_webview_handlers<R: Runtime>(webview: &tauri::Webview<R>) {
     let manager = webview.app_handle().state::<AlertStateManager>();
     let alert_state = manager.get_or_create(webview.label());
 
-    let _ = webview.with_webview(move |webview| unsafe {
+    let _ = webview.with_wry_webview(move |webview| unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
 
-        if let Ok(webview2) = rebind_controller(&webview).CoreWebView2() {
+        if let Ok(webview2) = rebind_controller(webview).CoreWebView2() {
             // Disable default script dialogs so ScriptDialogOpening event fires
             if let Ok(settings) = webview2.Settings() {
                 if let Err(e) = settings.SetAreDefaultScriptDialogsEnabled(false) {
@@ -277,9 +279,9 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
         // Use WebView2's native CapturePreview API
         let (tx, rx) = oneshot::channel();
 
-        let result = self.window.with_webview(move |webview| {
+        let result = self.window.with_wry_webview(move |webview| {
             unsafe {
-                if let Ok(webview2) = rebind_controller(&webview).CoreWebView2() {
+                if let Ok(webview2) = rebind_controller(webview).CoreWebView2() {
                     // Create an in-memory stream for the PNG image
                     let stream = match CreateStreamOnHGlobal(HGLOBAL::default(), true) {
                         Ok(s) => s,
@@ -383,10 +385,10 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
         let margin_left = options.margin_left;
         let margin_right = options.margin_right;
 
-        let result = self.window.with_webview(move |webview| unsafe {
+        let result = self.window.with_wry_webview(move |webview| unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
 
-            let webview2 = match rebind_controller(&webview).CoreWebView2() {
+            let webview2 = match rebind_controller(webview).CoreWebView2() {
                 Ok(wv) => wv,
                 Err(e) => {
                     if let Ok(mut guard) = tx.lock() {
@@ -557,10 +559,10 @@ impl<R: Runtime + 'static> PlatformExecutor<R> for WindowsExecutor<R> {
         // Register handler if not already registered for this window
         if !async_state.mark_handler_registered(&label) {
             let app_clone = app.clone();
-            let handler_result = self.window.with_webview(move |webview| unsafe {
+            let handler_result = self.window.with_wry_webview(move |webview| unsafe {
                 let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
 
-                if let Ok(webview2) = rebind_controller(&webview).CoreWebView2() {
+                if let Ok(webview2) = rebind_controller(webview).CoreWebView2() {
                     let state = app_clone.state::<AsyncScriptState>();
                     register_message_handler(&webview2, state.inner());
                 }
